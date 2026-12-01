@@ -1,4 +1,10 @@
 name: Engine CD
+run-name: >-
+  ${{
+    github.event.workflow_run.event == 'workflow_dispatch' &&
+    format('Start from CI {0}.{1}', github.event.workflow_run.id,
+    github.event.workflow_run.run_attempt) || ''
+  }}
 
 on:
   workflow_run:
@@ -7,19 +13,6 @@ on:
     types:
       - completed
   workflow_dispatch:
-    inputs:
-      operation:
-        description: Use start to start the ECS service if it is stopped
-        required: true
-        type: string
-      ci_run_id:
-        description: CI run with the image artifact when the commit image is missing from ECR
-        required: false
-        type: string
-      commit_sha:
-        description: Commit in the requested Docker image
-        required: true
-        type: string
 
 permissions:
   actions: read
@@ -33,60 +26,72 @@ jobs:
   deploy:
     if: >-
       ${{
-        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-        inputs.operation == 'start') ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
         (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
+        github.event.workflow.path == '.github/workflows/ci.yml' &&
+        (github.event.workflow_run.event == 'push' ||
+        github.event.workflow_run.event == 'workflow_dispatch') &&
         github.event.workflow_run.head_branch == 'main' &&
         github.event.workflow_run.head_repository.full_name == github.repository)
       }}
     runs-on: ubuntu-latest
+    env:
+      COMMIT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      OPERATION: >-
+        ${{
+          (github.event_name == 'workflow_dispatch' ||
+          github.event.workflow_run.event == 'workflow_dispatch') && 'start' || ''
+        }}
 
     steps:
-      - name: Resolve CI image
-        id: ci_image
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CI_RUN_ID: ${{ inputs.ci_run_id || github.event.workflow_run.id }}
-          COMMIT_SHA: ${{ inputs.commit_sha || github.event.workflow_run.head_sha }}
-        run: |
-          if [[ ! "$COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Invalid commit SHA."
-            exit 1
-          fi
-          echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
-          if [[ -z "$CI_RUN_ID" ]]; then
-            exit 0
-          fi
-          if [[ ! "$CI_RUN_ID" =~ ^[0-9]+$ ]]; then
-            echo "::error::Invalid CI run ID."
-            exit 1
-          fi
-
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID")
-          if ! jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$COMMIT_SHA" '
-            .path == ".github/workflows/ci.yml" and
-            .conclusion == "success" and
-            .head_branch == "main" and
-            .head_repository.full_name == $repo and
-            ((.event == "push" and .head_sha == $sha) or .event == "workflow_dispatch")
-          ' <<< "$run" > /dev/null; then
-            echo "::error::Image must come from a successful main CI run in this repository."
-            exit 1
-          fi
-          echo "run_id=$CI_RUN_ID" >> "$GITHUB_OUTPUT"
-
       - name: Authenticate to AWS
         uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: arn:aws:iam::064550674390:role/pricing-backend-github-deploy
           aws-region: us-east-1
 
+      - name: Resolve CI image
+        id: ci_image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          if [[ -n "$CI_RUN_ID" ]]; then
+            echo "run_id=$CI_RUN_ID" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          digest=$(aws ecr batch-get-image --repository-name pricing-engine \
+            --image-ids "imageTag=$COMMIT_SHA" --query 'images[0].imageId.imageDigest' \
+            --output text)
+          if [[ "$digest" == sha256:* ]]; then
+            exit 0
+          fi
+          run_ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts" --method GET \
+            --paginate -f "name=pricing-engine-image-$COMMIT_SHA" \
+            --jq '.artifacts[] | select(.expired == false) | .workflow_run.id')
+
+          for run_id in $run_ids; do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
+            if jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$COMMIT_SHA" '
+              .path == ".github/workflows/ci.yml" and
+              .conclusion == "success" and
+              .head_branch == "main" and
+              .head_repository.full_name == $repo and
+              ((.event == "push" and .head_sha == $sha) or .event == "workflow_dispatch")
+            ' <<< "$run" > /dev/null; then
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::No successful main CI run has an available image for $COMMIT_SHA."
+          exit 1
+
       - name: Download CI image
         if: steps.ci_image.outputs.run_id != ''
         uses: actions/download-artifact@v7
         with:
-          name: pricing-engine-image-${{ steps.ci_image.outputs.commit_sha }}
+          name: pricing-engine-image-${{ env.COMMIT_SHA }}
           run-id: ${{ steps.ci_image.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -96,8 +101,6 @@ jobs:
 
       - name: Publish CI image to ECR
         if: steps.ci_image.outputs.run_id != ''
-        env:
-          COMMIT_SHA: ${{ steps.ci_image.outputs.commit_sha }}
         run: |
           registry=064550674390.dkr.ecr.us-east-1.amazonaws.com
           image="$registry/pricing-engine"
@@ -109,8 +112,7 @@ jobs:
           docker push "$image:$COMMIT_SHA"
 
       - name: Set and verify the ECR latest tag
-        env:
-          COMMIT_SHA: ${{ steps.ci_image.outputs.commit_sha }}
+        id: ecr_image
         run: |
           image=$(aws ecr batch-get-image \
             --repository-name pricing-engine \
@@ -125,41 +127,19 @@ jobs:
 
           if [[ "$latest" != "$expected" ]]; then
             manifest=$(jq -er '.images[0].imageManifest' <<< "$image")
-            latest=$(aws ecr put-image --repository-name pricing-engine \
+            aws ecr put-image --repository-name pricing-engine \
               --image-tag latest --image-manifest "$manifest" \
-              --query 'image.imageId.imageDigest' --output text)
+              --image-digest "$expected" > /dev/null
           fi
-          if [[ "$latest" != "$expected" ]]; then
-            echo "::error::ECR latest does not match the image published by CI."
-            exit 1
-          fi
-
-      - name: Verify ECS task definition
-        run: |
-          task_definition=$(aws ecs describe-services \
-            --cluster pricing-app-cluster \
-            --services pricing-engine-service \
-            --query 'services[0].taskDefinition' \
-            --output text)
-
-          configured_image=$(aws ecs describe-task-definition \
-            --task-definition "$task_definition" \
-            --query "taskDefinition.containerDefinitions[?name=='Main'].image | [0]" \
-            --output text)
-
-          if [[ "$configured_image" != "064550674390.dkr.ecr.us-east-1.amazonaws.com/pricing-engine:latest" ]]; then
-            echo "::error::ECS task definition does not reference the expected latest image."
-            exit 1
-          fi
+          echo "digest=$expected" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to ECS
         id: deploy
-        env:
-          OPERATION: ${{ inputs.operation }}
         run: |
-          desired_count=$(aws ecs describe-services \
+          service=$(aws ecs describe-services \
             --cluster pricing-app-cluster --services pricing-engine-service \
-            --query "services[?status=='ACTIVE'].desiredCount | [0]" --output text)
+            --query "services[?status=='ACTIVE'] | [0]" --output json)
+          desired_count=$(jq -r '.desiredCount' <<< "$service")
           if [[ ! "$desired_count" =~ ^[0-9]+$ ]]; then
             echo "::error::ECS service is missing or inactive."
             exit 1
@@ -173,6 +153,18 @@ jobs:
             fi
             scale=(--desired-count 1)
           fi
+
+          task_definition=$(jq -r '.taskDefinition' <<< "$service")
+          configured_image=$(aws ecs describe-task-definition \
+            --task-definition "$task_definition" \
+            --query "taskDefinition.containerDefinitions[?name=='Main'].image | [0]" \
+            --output text)
+
+          if [[ "$configured_image" != "064550674390.dkr.ecr.us-east-1.amazonaws.com/pricing-engine:latest" ]]; then
+            echo "::error::ECS task definition does not reference the expected latest image."
+            exit 1
+          fi
+
           deployment_id=$(aws ecs update-service \
             --cluster pricing-app-cluster --service pricing-engine-service \
             --force-new-deployment "${scale[@]}" \
@@ -184,13 +176,13 @@ jobs:
           echo "id=$deployment_id" >> "$GITHUB_OUTPUT"
 
       - name: Share Engine deployment ID with Start
-        if: inputs.operation == 'start'
+        if: env.OPERATION == 'start'
         env:
           DEPLOYMENT_ID: ${{ steps.deploy.outputs.id }}
         run: printf '%s\n' "$DEPLOYMENT_ID" > "$RUNNER_TEMP/engine-deployment-id.txt"
 
       - name: Upload Engine deployment ID
-        if: inputs.operation == 'start'
+        if: env.OPERATION == 'start'
         uses: actions/upload-artifact@v7
         with:
           name: engine-deployment-id
@@ -199,7 +191,7 @@ jobs:
           retention-days: 1
 
       - name: Wait for ECS deployment
-        if: github.event_name == 'workflow_run' && steps.deploy.outputs.id != ''
+        if: env.OPERATION != 'start' && steps.deploy.outputs.id != ''
         env:
           DEPLOYMENT_ID: ${{ steps.deploy.outputs.id }}
         run: |
@@ -216,16 +208,10 @@ jobs:
           fi
 
       - name: Verify running task image
-        if: github.event_name == 'workflow_run' && steps.deploy.outputs.id != ''
+        if: env.OPERATION != 'start' && steps.deploy.outputs.id != ''
         env:
-          COMMIT_SHA: ${{ steps.ci_image.outputs.commit_sha }}
+          EXPECTED_DIGEST: ${{ steps.ecr_image.outputs.digest }}
         run: |
-          expected=$(aws ecr batch-get-image \
-            --repository-name pricing-engine \
-            --image-ids "imageTag=$COMMIT_SHA" \
-            --query 'images[0].imageId.imageDigest' \
-            --output text)
-
           task=$(aws ecs list-tasks \
             --cluster pricing-app-cluster \
             --service-name pricing-engine-service \
@@ -244,7 +230,7 @@ jobs:
             --query "tasks[0].containers[?name=='Main'].imageDigest | [0]" \
             --output text)
 
-          if [[ "$expected" != sha256:* || "$actual" != "$expected" ]]; then
+          if [[ "$EXPECTED_DIGEST" != sha256:* || "$actual" != "$EXPECTED_DIGEST" ]]; then
             echo "::error::Running ECS task does not match the image published to ECR."
             exit 1
           fi
