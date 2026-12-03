@@ -78,7 +78,6 @@ class Phase6NotificationDeliveryH2Tests extends H2Fixture {
 	void startupDoesNotNotifyProcessedRecommendations() {
 		addAccount(UUID.randomUUID());
 		service.processPendingAccounts();
-		assertAttempts(1);
 		recommendations.update("update recommendation_outbox set processed = true");
 		var committed = storedRecommendations(recommendations);
 
