@@ -61,7 +61,7 @@ import static org.mockito.Mockito.doCallRealMethod;
 @SpringBootTest(properties = "engine.max-workers=3")
 @AutoConfigureMockMvc
 @Import(MockPricing.class)
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 @ExtendWith(PostgresFixture.FixtureLifecycle.class)
 public abstract class PostgresFixture {
 

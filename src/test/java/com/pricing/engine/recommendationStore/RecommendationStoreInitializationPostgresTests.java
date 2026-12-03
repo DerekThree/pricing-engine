@@ -39,7 +39,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 class RecommendationStoreInitializationPostgresTests {
 
 	private static final List<String> TABLES = List.of("recommendation_outbox",

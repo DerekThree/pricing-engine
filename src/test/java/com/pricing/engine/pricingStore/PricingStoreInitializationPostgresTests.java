@@ -25,7 +25,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 class PricingStoreInitializationPostgresTests {
 
 	private static final List<String> TABLES = List.of("branches", "products", "pricing_plans",
@@ -94,6 +94,17 @@ class PricingStoreInitializationPostgresTests {
 			assertThat(backend.queryForObject(
 					"select nextval(pg_get_serial_sequence('branches', 'id'))", Long.class)).isPositive();
 			assertThat(backend.update("delete from branches where id = ?", id)).isEqualTo(1);
+			assertThat(backend.update("""
+					insert into invitations
+					    (id, reference, token_hash, expires_at, revoked)
+					values ('8a9d9f48-0ac3-4cb7-95ed-b4265061724b', 'Example application 1',
+					    repeat('a', 64), current_timestamp + interval '90 days', false)
+					""")).isEqualTo(1);
+			for (String sql : List.of("select * from invitations", "update invitations set revoked = true",
+					"delete from invitations", "alter table invitations add column forbidden integer")) {
+				assertDenied(backendDataSource, sql);
+			}
+			assertDenied(engineDataSource, "select * from invitations");
 			for (DataSource runtime : List.of(engineDataSource, backendDataSource)) {
 				for (String sql : List.of("create table forbidden (id integer)",
 						"create schema forbidden", "create database forbidden", "create role forbidden",
@@ -115,7 +126,7 @@ class PricingStoreInitializationPostgresTests {
 				"store_initializer", "initialization-password"));
 		var history = initialization.queryForList(
 				"select * from flyway_schema_history order by installed_rank");
-		assertThat(history).hasSize(26);
+		assertThat(history).hasSize(27);
 		application.run(context -> {
 			assertThat(context).hasNotFailed();
 			JdbcTemplate engine = new JdbcTemplate(context.getBean(DataSource.class));

@@ -28,7 +28,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 class AccountStoreInitializationPostgresTests {
 
 	private static final List<String> TABLES = List.of("accounts", "account_attributes",

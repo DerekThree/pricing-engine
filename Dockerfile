@@ -1,7 +1,7 @@
 FROM eclipse-temurin:21-jdk-jammy AS build-env
 WORKDIR /app/pricing-engine
 COPY pricing-engine/ .
-RUN ./mvnw clean package
+RUN ./mvnw clean package -DskipTests
 
 FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app
