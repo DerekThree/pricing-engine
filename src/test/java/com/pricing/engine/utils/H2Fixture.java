@@ -29,6 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -172,12 +173,24 @@ public abstract class H2Fixture {
 	}
 
 	protected ConfigurableApplicationContext startApplication(String... properties) {
+		return startApplication(context -> {}, properties);
+	}
+
+	protected ConfigurableApplicationContext startApplication(
+			ApplicationContextInitializer<ConfigurableApplicationContext> initializer,
+			String... properties) {
 		List<WakeUp> wakeUps = new CopyOnWriteArrayList<>();
 		return startApplication(
-				new WakeUpReceiver(startTransactionProcessor(wakeUps), wakeUps), properties);
+				new WakeUpReceiver(startTransactionProcessor(wakeUps), wakeUps), initializer, properties);
 	}
 
 	protected ConfigurableApplicationContext startApplication(WakeUpReceiver receiver, String... properties) {
+		return startApplication(receiver, context -> {}, properties);
+	}
+
+	private ConfigurableApplicationContext startApplication(WakeUpReceiver receiver,
+			ApplicationContextInitializer<ConfigurableApplicationContext> initializer,
+			String... properties) {
 		List<String> arguments = new ArrayList<>(List.of(
 				"--spring.datasource.url=" + url("pricingconfig"),
 				"--spring.datasource.username=sa",
@@ -214,6 +227,7 @@ public abstract class H2Fixture {
 							}
 						});
 					})
+					.initializers(initializer)
 					.properties("server.port=0", "engine.max-workers=1")
 					.run(arguments.toArray(String[]::new));
 		} catch (RuntimeException | Error ex) {

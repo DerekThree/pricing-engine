@@ -25,11 +25,21 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
 import com.pricing.engine.accountStore.AccountRepository;
 import com.pricing.engine.ruleEngine.RuleEngineAccountBatch;
+import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.aop.support.DefaultPointcutAdvisor;
+import org.springframework.aop.support.NameMatchMethodPointcut;
+import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
+import org.springframework.beans.factory.support.RootBeanDefinition;
+import org.springframework.context.ApplicationContextInitializer;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 import static com.pricing.engine.utils.JdbcUtils.intercept;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -103,8 +113,12 @@ class Phase2BatchSchedulingH2Tests extends H2Fixture {
 
 	@Test
 	void competingInstancesRespectConfiguredCapsAndKeepClaimsUntilCompletion() throws Exception {
-		try (var primary = startApplication("--engine.max-workers=3");
-				var other = startApplication("--engine.max-workers=2")) {
+		var startupScans = new CountDownLatch(3 + 2);
+		var trackStartupScans = trackEmptyClaims(startupScans);
+		try (var primary = startApplication(trackStartupScans, "--engine.max-workers=3");
+				var other = startApplication(trackStartupScans, "--engine.max-workers=2")) {
+			assertTrue(startupScans.await(5, TimeUnit.SECONDS),
+					"Both engines must scan the empty outbox");
 			EngineService service = primary.getBean(EngineService.class);
 			var entered = new LinkedBlockingQueue<Boolean>();
 			var permits = new Semaphore(0);
@@ -171,6 +185,33 @@ class Phase2BatchSchedulingH2Tests extends H2Fixture {
 			assertEquals(7, recommendations.queryForObject(
 					"select count(*) from recommendation_outbox", Integer.class));
 		}
+	}
+
+	private static ApplicationContextInitializer<ConfigurableApplicationContext> trackEmptyClaims(
+			CountDownLatch startupScans) {
+		var claim = new NameMatchMethodPointcut();
+		claim.setClassFilter(AccountRepository.class::isAssignableFrom);
+		claim.setMappedName("claimNextBatchId");
+		MethodInterceptor afterClaim = invocation -> {
+			Object batchId = invocation.proceed();
+			if (batchId == null && startupScans.getCount() > 0) {
+				var onCommit = new TransactionSynchronization() {
+					@Override
+					public void afterCommit() {
+						startupScans.countDown();
+					}
+				};
+				TransactionSynchronizationManager.registerSynchronization(onCommit);
+			}
+			return batchId;
+		};
+		BeanDefinitionRegistryPostProcessor registerTracker = registry -> {
+			var advisor = new RootBeanDefinition(DefaultPointcutAdvisor.class,
+					() -> new DefaultPointcutAdvisor(claim, afterClaim));
+			advisor.setRole(BeanDefinition.ROLE_INFRASTRUCTURE);
+			registry.registerBeanDefinition("emptyClaimTracker", advisor);
+		};
+		return context -> context.addBeanFactoryPostProcessor(registerTracker);
 	}
 
 	@Test
