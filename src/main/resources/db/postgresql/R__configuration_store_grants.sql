@@ -13,7 +13,8 @@ grant select, insert, update, delete on
     eligibility_reason_conditions, fees, fee_product_types, pricing_plan_fees,
     pricing_plan_fee_reasons
 to "${backendLogin}";
-grant insert on invitations to "${backendLogin}";
+grant select, insert on invitations to "${backendLogin}";
+grant update (last_accessed_at) on invitations to "${backendLogin}";
 grant usage, select on all sequences in schema public to "${backendLogin}";
 
 grant select on

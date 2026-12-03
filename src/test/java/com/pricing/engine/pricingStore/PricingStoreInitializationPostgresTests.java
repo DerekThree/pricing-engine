@@ -100,7 +100,11 @@ class PricingStoreInitializationPostgresTests {
 					values ('8a9d9f48-0ac3-4cb7-95ed-b4265061724b', 'Example application 1',
 					    repeat('a', 64), current_timestamp + interval '90 days', false)
 					""")).isEqualTo(1);
-			for (String sql : List.of("select * from invitations", "update invitations set revoked = true",
+			assertThat(backend.queryForObject("select reference from invitations", String.class))
+					.isEqualTo("Example application 1");
+			assertThat(backend.update("update invitations set last_accessed_at = current_timestamp"))
+					.isEqualTo(1);
+			for (String sql : List.of("update invitations set revoked = true",
 					"delete from invitations", "alter table invitations add column forbidden integer")) {
 				assertDenied(backendDataSource, sql);
 			}
