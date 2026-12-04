@@ -3,6 +3,7 @@ package com.pricing.engine.pricingStore;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.UUID;
 
 import javax.sql.DataSource;
 
@@ -58,6 +59,8 @@ class PricingStoreInitializationPostgresTests {
 					"database-initialization.datasource.password=initialization-password",
 					"pricing-store.backend.username=pricingdb_backend",
 					"pricing-store.backend.password=backend'password",
+					"pricing-store.mock-server.username=pricingdb_mock_server",
+					"pricing-store.mock-server.password=mock'invitation-password",
 					"spring.datasource.url=" + POSTGRES.getJdbcUrl().replace("/postgres", "/pricingdb"),
 					"spring.datasource.username=pricingdb_engine",
 					"spring.datasource.password=engine'password");
@@ -109,7 +112,19 @@ class PricingStoreInitializationPostgresTests {
 				assertDenied(backendDataSource, sql);
 			}
 			assertDenied(engineDataSource, "select * from invitations");
-			for (DataSource runtime : List.of(engineDataSource, backendDataSource)) {
+			DataSource mockDataSource = new DriverManagerDataSource(databaseUrl(),
+					"pricingdb_mock_server", "mock'invitation-password");
+			JdbcTemplate mock = new JdbcTemplate(mockDataSource);
+			assertThat(mock.queryForObject("""
+					select id from invitations where token_hash = repeat('a', 64)
+					    and expires_at > current_timestamp
+					""", UUID.class)).isEqualTo(UUID.fromString("8a9d9f48-0ac3-4cb7-95ed-b4265061724b"));
+			for (String sql : List.of("insert into invitations default values",
+					"update invitations set last_accessed_at = current_timestamp",
+					"delete from invitations", "truncate invitations", "select * from branches")) {
+				assertDenied(mockDataSource, sql);
+			}
+			for (DataSource runtime : List.of(engineDataSource, backendDataSource, mockDataSource)) {
 				for (String sql : List.of("create table forbidden (id integer)",
 						"create schema forbidden", "create database forbidden", "create role forbidden",
 						"create temporary table forbidden (id integer)", "truncate branches",
@@ -130,7 +145,7 @@ class PricingStoreInitializationPostgresTests {
 				"store_initializer", "initialization-password"));
 		var history = initialization.queryForList(
 				"select * from flyway_schema_history order by installed_rank");
-		assertThat(history).hasSize(27);
+		assertThat(history).hasSize(28);
 		application.run(context -> {
 			assertThat(context).hasNotFailed();
 			JdbcTemplate engine = new JdbcTemplate(context.getBean(DataSource.class));

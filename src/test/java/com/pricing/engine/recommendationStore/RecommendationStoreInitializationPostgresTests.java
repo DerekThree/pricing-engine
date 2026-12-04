@@ -204,6 +204,8 @@ class RecommendationStoreInitializationPostgresTests {
 					"--database-initialization.datasource.password=initialization-password",
 					"--pricing-store.backend.username=pricingdb_backend",
 					"--pricing-store.backend.password=backend-password",
+					"--pricing-store.mock-server.username=pricingdb_mock_server",
+					"--pricing-store.mock-server.password=mock-invitation-password",
 					"--spring.datasource.url=" + databaseUrl("pricingdb_ready"),
 					"--spring.datasource.username=pricingdb_engine",
 					"--spring.datasource.password=pricing-engine-password",

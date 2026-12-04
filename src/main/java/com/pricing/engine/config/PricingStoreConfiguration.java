@@ -40,12 +40,16 @@ public class PricingStoreConfiguration {
 	public Flyway flyway(DataSourceProperties runtime,
 			@Qualifier("initializationDataSourceProperties") DataSourceProperties initialization,
 			@Value("${pricing-store.backend.username}") String backendUser,
-			@Value("${pricing-store.backend.password}") String backendPassword)
+			@Value("${pricing-store.backend.password}") String backendPassword,
+			@Value("${pricing-store.mock-server.username}") String mockUser,
+			@Value("${pricing-store.mock-server.password}") String mockPassword)
 			throws SQLException {
-		String database = initializeDatabase(runtime, initialization, backendUser, backendPassword);
+		String database = initializeDatabase(runtime, initialization,
+				Map.of(backendUser, backendPassword, mockUser, mockPassword));
 		return Flyway.configure().dataSource(runtime.getUrl(), initialization.getUsername(),
 				initialization.getPassword()).locations("classpath:db/migration", "classpath:db/postgresql")
 				.placeholders(Map.of("backendLogin", backendUser.replace("\"", "\"\""),
+						"invitationReaderLogin", mockUser.replace("\"", "\"\""),
 						"engineLogin", runtime.getUsername().replace("\"", "\"\""),
 						"configurationDatabase", database.replace("\"", "\"\""))).load();
 	}
@@ -53,16 +57,24 @@ public class PricingStoreConfiguration {
 	static String initializeDatabase(DataSourceProperties runtime,
 			DataSourceProperties initialization, String applicationUser, String applicationPassword)
 			throws SQLException {
+		return initializeDatabase(runtime, initialization, Map.of(applicationUser, applicationPassword));
+	}
+
+	private static String initializeDatabase(DataSourceProperties runtime,
+			DataSourceProperties initialization, Map<String, String> applicationLogins)
+			throws SQLException {
 		if (initialization.getUsername().equals(runtime.getUsername())
-				|| initialization.getUsername().equals(applicationUser)
-				|| applicationUser.equals(runtime.getUsername())) {
+				|| applicationLogins.containsKey(initialization.getUsername())
+				|| applicationLogins.containsKey(runtime.getUsername())) {
 			throw new IllegalArgumentException("Initialization and runtime logins must be separate");
 		}
 		String database = URI.create(runtime.getUrl().substring(5)).getPath().substring(1);
 		try (var connection = DriverManager.getConnection(initialization.getUrl(),
 				initialization.getUsername(), initialization.getPassword())) {
 			connection.setAutoCommit(true);
-			ensureLogin(connection, applicationUser, applicationPassword);
+			for (var login : applicationLogins.entrySet()) {
+				ensureLogin(connection, login.getKey(), login.getValue());
+			}
 			ensureLogin(connection, runtime.getUsername(), runtime.getPassword());
 			try (var query = connection.prepareStatement(
 					"select 1 from pg_database where datname = ?")) {
