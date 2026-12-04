@@ -108,7 +108,7 @@ class PricingStoreInitializationPostgresTests {
 			assertThat(backend.update("update invitations set last_accessed_at = current_timestamp"))
 					.isEqualTo(1);
 			for (String sql : List.of("update invitations set revoked = true",
-					"delete from invitations", "alter table invitations add column forbidden integer")) {
+					"alter table invitations add column forbidden integer")) {
 				assertDenied(backendDataSource, sql);
 			}
 			assertDenied(engineDataSource, "select * from invitations");
@@ -124,6 +124,10 @@ class PricingStoreInitializationPostgresTests {
 					"delete from invitations", "truncate invitations", "select * from branches")) {
 				assertDenied(mockDataSource, sql);
 			}
+			assertThat(backend.update("delete from invitations where token_hash = repeat('a', 64)"))
+					.isEqualTo(1);
+			assertThat(mock.queryForObject("select count(*) from invitations", Long.class)).isZero();
+
 			for (DataSource runtime : List.of(engineDataSource, backendDataSource, mockDataSource)) {
 				for (String sql : List.of("create table forbidden (id integer)",
 						"create schema forbidden", "create database forbidden", "create role forbidden",
