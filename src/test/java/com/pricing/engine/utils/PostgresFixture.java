@@ -44,10 +44,12 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import static com.pricing.engine.utils.JdbcUtils.intercept;
@@ -175,7 +177,6 @@ public abstract class PostgresFixture {
 
 	protected void assertLostCommitAcknowledgementPreservesCommittedOutput(String store)
 			throws Exception {
-		addAccount(UUID.randomUUID());
 		var availableRecommendations = new JdbcTemplate(new DriverManagerDataSource(
 				url("recommendationdb"), POSTGRES.getUsername(), POSTGRES.getPassword()));
 		DataSource storeDataSource = store.equals("recommendation")
@@ -216,10 +217,14 @@ public abstract class PostgresFixture {
 			});
 		}).when(storeDataSource).getConnection();
 		try {
+			new TransactionTemplate(new DataSourceTransactionManager(accountDataSource))
+					.executeWithoutResult(transaction -> addAccount(UUID.randomUUID()));
 			service.processPendingAccounts();
-			assertFalse(loseAcknowledgement.get());
 			assertAttempts(1);
-			assertCompletedBatchUnchanged(committed.get());
+			await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+				assertFalse(loseAcknowledgement.get());
+				assertCompletedBatchUnchanged(committed.get());
+			});
 			assertEquals(new BigDecimal("2.50"), recommendations.queryForObject(
 					"select amount from fee_request_recommendations", BigDecimal.class));
 		} finally {
