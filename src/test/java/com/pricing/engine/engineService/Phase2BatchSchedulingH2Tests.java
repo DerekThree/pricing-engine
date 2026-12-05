@@ -340,7 +340,7 @@ class Phase2BatchSchedulingH2Tests extends H2Fixture {
 
 		try (var requests = Executors.newVirtualThreadPerTaskExecutor()) {
 			try {
-				mockMvc.perform(post("/api/v1/work-available"))
+				mockMvc.perform(post("/api/v1/wake"))
 						.andExpect(status().isAccepted()).andExpect(content().string(""));
 				evaluating.get(5, TimeUnit.SECONDS);
 				addAccount(next);
@@ -349,12 +349,12 @@ class Phase2BatchSchedulingH2Tests extends H2Fixture {
 				for (int i = 0; i < 8; i++) {
 					if (parallel) {
 						wakeUps.add(requests.submit(() -> {
-							mockMvc.perform(post("/api/v1/work-available"))
+							mockMvc.perform(post("/api/v1/wake"))
 									.andExpect(status().isAccepted());
 							return null;
 						}));
 					} else {
-						mockMvc.perform(post("/api/v1/work-available"))
+						mockMvc.perform(post("/api/v1/wake"))
 								.andExpect(status().isAccepted());
 					}
 				}
@@ -389,7 +389,7 @@ class Phase2BatchSchedulingH2Tests extends H2Fixture {
 			assertEquals(0, recommendations.queryForObject(
 						"select count(*) from recommendation_outbox", Integer.class));
 		});
-		mockMvc.perform(post("/api/v1/work-available")).andExpect(status().isAccepted());
+		mockMvc.perform(post("/api/v1/wake")).andExpect(status().isAccepted());
 		await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertTrue(
 				accounts.queryForObject("select processed from batch_outbox where batch_id = ?",
 						Boolean.class, batchId)));
@@ -457,12 +457,12 @@ class Phase2BatchSchedulingH2Tests extends H2Fixture {
 
 		try (var requests = Executors.newVirtualThreadPerTaskExecutor()) {
 			try {
-				mockMvc.perform(post("/api/v1/work-available")).andExpect(status().isAccepted());
+				mockMvc.perform(post("/api/v1/wake")).andExpect(status().isAccepted());
 				scannedEmpty.get(5, TimeUnit.SECONDS);
 				addAccount(batchId);
 				var received = new CompletableFuture<Void>();
 				var wakeUp = requests.submit(() -> {
-					mockMvc.perform(post("/api/v1/work-available").with(request -> {
+					mockMvc.perform(post("/api/v1/wake").with(request -> {
 						received.complete(null);
 						return request;
 					})).andExpect(status().isAccepted());
@@ -516,7 +516,7 @@ class Phase2BatchSchedulingH2Tests extends H2Fixture {
 		accounts.update("insert into batch_outbox(batch_id, processed) values (?, false)", batchId);
 		addAccount(batchId, "WAKE", LocalDate.of(2026, 1, 15));
 
-		mockMvc.perform(post("/api/v1/work-available"))
+		mockMvc.perform(post("/api/v1/wake"))
 				.andExpect(status().isAccepted()).andExpect(content().string(""));
 
 		await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {

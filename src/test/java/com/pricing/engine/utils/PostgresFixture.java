@@ -92,7 +92,7 @@ public abstract class PostgresFixture {
 				.locations("classpath:db/account").load().migrate();
 		properties.add("transaction-processor.wake-up-url", () ->
 				"http://localhost:" + TRANSACTION_PROCESSOR.getAddress().getPort()
-						+ "/api/v1/mock/txn/wake");
+						+ "/api/v1/txn/wake");
 		properties.add("database.retry-delay", () -> "200ms");
 		properties.add("database.recovery-check-interval", () -> "100ms");
 		properties.add("transaction-processor.retry-delay", () -> "50ms");
@@ -257,7 +257,7 @@ public abstract class PostgresFixture {
 				"--recommendation-store.datasource.password=" + POSTGRES.getPassword(),
 				"--recommendation-store.datasource.driver-class-name=org.postgresql.Driver",
 				"--transaction-processor.wake-up-url=http://localhost:"
-						+ receiver.server().getAddress().getPort() + "/api/v1/mock/txn/wake",
+						+ receiver.server().getAddress().getPort() + "/api/v1/txn/wake",
 				"--TRANSACTION_PROCESSOR_RETRY_DELAY=50ms",
 				"--TRANSACTION_PROCESSOR_HTTP_TIMEOUT=100ms"));
 		arguments.addAll(List.of(properties));
@@ -301,7 +301,7 @@ public abstract class PostgresFixture {
 		try {
 			HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
 			server.setExecutor(HTTP_EXECUTOR);
-			server.createContext("/api/v1/mock/txn/wake", exchange -> {
+			server.createContext("/api/v1/txn/wake", exchange -> {
 				ACTIVE_REQUESTS.incrementAndGet();
 				try (exchange) {
 					int attempt = wakeUps.size();

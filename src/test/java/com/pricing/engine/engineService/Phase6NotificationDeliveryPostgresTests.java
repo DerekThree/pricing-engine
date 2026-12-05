@@ -20,7 +20,7 @@ class Phase6NotificationDeliveryPostgresTests extends PostgresFixture {
 		assertAttempts(1);
 		WakeUp wakeUp = WAKE_UPS.getFirst();
 		assertEquals("POST", wakeUp.method());
-		assertEquals("/api/v1/mock/txn/wake", wakeUp.path());
+		assertEquals("/api/v1/txn/wake", wakeUp.path());
 		assertNull(wakeUp.query());
 		assertEquals("", wakeUp.body());
 		assertEquals(storedRecommendations(recommendations), wakeUp.rows());

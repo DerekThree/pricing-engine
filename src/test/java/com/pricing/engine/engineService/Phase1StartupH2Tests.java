@@ -107,7 +107,7 @@ class Phase1StartupH2Tests extends H2Fixture {
 				await().atMost(Duration.ofSeconds(3)).until(() -> attempts.get() >= 3);
 				await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(2))
 						.untilAsserted(() -> assertTrue(startup.isDone()));
-				mockMvc.perform(post("/api/v1/work-available")).andExpect(status().isAccepted());
+				mockMvc.perform(post("/api/v1/wake")).andExpect(status().isAccepted());
 				assertTrue(MockPricing.COMPLETED_BEFORE_EVALUATION.isEmpty());
 				assertFalse(accounts.queryForObject("select processed from batch_outbox", Boolean.class));
 			} finally {

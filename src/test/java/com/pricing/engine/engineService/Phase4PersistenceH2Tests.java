@@ -85,7 +85,7 @@ class Phase4PersistenceH2Tests extends H2Fixture {
 						addAccount(subsequent);
 					}
 				};
-				mockMvc.perform(post("/api/v1/work-available")).andExpect(status().isAccepted());
+				mockMvc.perform(post("/api/v1/wake")).andExpect(status().isAccepted());
 			} finally {
 				unavailable.set(false);
 				try {

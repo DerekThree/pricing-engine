@@ -68,7 +68,7 @@ public abstract class H2Fixture {
 	protected static void databases(DynamicPropertyRegistry properties) {
 		properties.add("transaction-processor.wake-up-url", () ->
 				"http://localhost:" + TRANSACTION_PROCESSOR.getAddress().getPort()
-						+ "/api/v1/mock/txn/wake");
+						+ "/api/v1/txn/wake");
 		properties.add("database.retry-delay", () -> "200ms");
 		properties.add("database.recovery-check-interval", () -> "100ms");
 		properties.add("transaction-processor.retry-delay", () -> "50ms");
@@ -206,7 +206,7 @@ public abstract class H2Fixture {
 				"--recommendation-store.datasource.password=",
 				"--recommendation-store.datasource.driver-class-name=org.h2.Driver",
 				"--transaction-processor.wake-up-url=http://localhost:"
-						+ receiver.server().getAddress().getPort() + "/api/v1/mock/txn/wake",
+						+ receiver.server().getAddress().getPort() + "/api/v1/txn/wake",
 				"--TRANSACTION_PROCESSOR_RETRY_DELAY=50ms",
 				"--TRANSACTION_PROCESSOR_HTTP_TIMEOUT=100ms"));
 		for (String property : properties) {
@@ -255,7 +255,7 @@ public abstract class H2Fixture {
 		try {
 			HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
 			server.setExecutor(HTTP_EXECUTOR);
-			server.createContext("/api/v1/mock/txn/wake", exchange -> {
+			server.createContext("/api/v1/txn/wake", exchange -> {
 				ACTIVE_REQUESTS.incrementAndGet();
 				try (exchange) {
 					int attempt = wakeUps.size();

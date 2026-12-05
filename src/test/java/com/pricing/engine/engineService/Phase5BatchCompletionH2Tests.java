@@ -76,7 +76,7 @@ class Phase5BatchCompletionH2Tests extends H2Fixture {
 				assertFalse(availableAccounts.queryForObject(
 						"select processed from batch_outbox", Boolean.class));
 				MockPricing.januaryAmount = "9.99";
-				mockMvc.perform(post("/api/v1/work-available")).andExpect(status().isAccepted());
+				mockMvc.perform(post("/api/v1/wake")).andExpect(status().isAccepted());
 			} finally {
 				unavailable.set(false);
 				processing.get(5, TimeUnit.SECONDS);

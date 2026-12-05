@@ -9,7 +9,7 @@ servers:
 tags:
   - name: Pricing
 paths:
-  /api/v1/work-available:
+  /api/v1/wake:
     post:
       tags: [Pricing]
       operationId: wakeUp

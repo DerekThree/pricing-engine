@@ -361,7 +361,7 @@ class Phase3BatchEvaluationH2Tests extends H2Fixture {
 						select id, 42, 'SERVICE' from accounts where batch_id = ?
 						""", missed);
 				for (int i = 0; i < 3; i++) {
-					mockMvc.perform(post("/api/v1/work-available"))
+					mockMvc.perform(post("/api/v1/wake"))
 							.andExpect(status().isAccepted()).andExpect(content().string(""));
 				}
 				assertTrue(MockPricing.COMPLETED_BEFORE_EVALUATION.isEmpty());
@@ -438,7 +438,7 @@ class Phase3BatchEvaluationH2Tests extends H2Fixture {
 				await().during(Duration.ofMillis(300)).atMost(Duration.ofSeconds(2))
 						.untilAsserted(() -> assertEquals(exhaustedReads, failedReads.get()));
 				addAccount(UUID.randomUUID());
-				mockMvc.perform(post("/api/v1/work-available")).andExpect(status().isAccepted());
+				mockMvc.perform(post("/api/v1/wake")).andExpect(status().isAccepted());
 				assertEquals(2, accounts.queryForObject(
 						"select count(*) from batch_outbox where processed = false", Integer.class));
 				assertEquals(0, recommendations.queryForObject(
